@@ -2,13 +2,16 @@ name: Build and Push Docker Image
 
 on:
   push:
-    branches:
-      - main
     tags:
       - '*'
   pull_request:
     branches:
       - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - closed
 
 permissions:
   contents: read
@@ -18,16 +21,19 @@ env:
   GIT_DEFAULT_HASH: sha256
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.action == 'closed' && github.event.pull_request.merged && 'merged' || 'ci' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' }}
 
 jobs:
   test:
     name: Vet & Test
+    if: github.event_name != 'pull_request' || github.event.action != 'closed' || github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.merge_commit_sha || '' }}
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -43,7 +49,9 @@ jobs:
   docker:
     name: Build & Push Docker Image
     needs: test
-    if: github.event_name == 'push'
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) ||
+      (github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -54,6 +62,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.merge_commit_sha || '' }}
 
       - name: Validate Docker Hub credentials
         env:
@@ -63,6 +73,13 @@ jobs:
             echo "::error::Missing Docker Hub credentials. Please configure DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (Personal Access Token) in GitHub Actions Secrets."
             exit 1
           fi
+
+      - name: Resolve merged commit short SHA
+        id: sha
+        if: github.event_name == 'pull_request'
+        env:
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: echo "short=${MERGE_SHA:0:7}" >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -96,8 +113,8 @@ jobs:
             # 推送 tag 时：去掉开头 v/V 前缀（如 v0.1 -> 0.1）并同时更新 latest
             type=match,pattern=^[vV]?(.+)$,group=1,enable=${{ startsWith(github.ref, 'refs/tags/') }}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/') }}
-            # 合并 PR/MR 到 main 时：仅推送对应提交哈希版本（sha-<7位短哈希>）
-            type=sha,prefix=sha-,enable=${{ !startsWith(github.ref, 'refs/tags/') }}
+            # 合并 PR 到 main 时：仅推送对应合并提交的短哈希标签（sha-<7位短哈希>）
+            type=raw,value=sha-${{ steps.sha.outputs.short || 'none' }},enable=${{ github.event_name == 'pull_request' }}
 
       - name: Build and push multi-arch image
         uses: docker/build-push-action@v6

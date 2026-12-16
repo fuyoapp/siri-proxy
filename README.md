@@ -66,7 +66,7 @@ curl http://127.0.0.1:8080/healthz
 工作流定义在 [`.github/workflows/docker.yml`](.github/workflows/docker.yml)，会在构建前先执行 `go vet` 和 `go test -race`，通过后构建 `linux/amd64` 与 `linux/arm64` 双架构镜像并同时推送到 **GitHub Packages（GHCR）** 和 **Docker Hub**：
 
 - **推送 Tag**（如 `v0.1` 或 `v1.0.0`）：自动去掉开头的 `v` 前缀，推送 `0.1`（或 `1.0.0`）和 `latest` 两个标签。
-- **合并 PR/MR 到 `main`**：仅推送对应提交的短哈希标签（`sha-<7位哈希>`），不覆盖 `latest`。
+- **合并 PR/MR 到 `main`**：仅推送对应合并提交的短哈希标签（`sha-<7位哈希>`），不覆盖 `latest`；直接推送 `main` 分支不触发构建。
 
 使用前请在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中配置 Docker Hub 凭据：
 
