@@ -1,0 +1,10 @@
+.env
+.git
+.github
+.DS_Store
+bin/
+AGENTS.md
+README.md
+Makefile
+docker-compose.yml
+**/*_test.go
